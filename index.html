@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://*.trycloudflare.com https://*.ts.net; object-src 'none'; base-uri 'none'">
-<meta name="coach-ui" content="ride-story-20261212">
+<meta name="coach-ui" content="ride-sticker-20261212">
 <title>Велотренер</title>
 <script src="https://telegram.org/js/telegram-web-app.js?64"></script>
 <style>
@@ -168,7 +168,7 @@ body.offline .act {opacity:.45;pointer-events:none}
 #storyPick {padding-top:0}
 .story-layout {display:grid;grid-template-columns:minmax(0,1.14fr) minmax(0,1fr);gap:12px;align-items:center;margin:10px 0}
 .story-preview {width:100%;aspect-ratio:9/16;border-radius:12px;background-color:var(--paper);
-  background-image:url("story-samples-v1.png");background-size:600% 200%;background-position:var(--style-x,20%) var(--style-y,100%)}
+  background-image:url("story-samples-v2.png");background-size:700% 200%;background-position:var(--style-x,0%) var(--style-y,100%)}
 .story-options {display:grid;gap:4px}
 .story-options button,.story-themes button {font-size:.94rem;border-radius:12px;text-align:left;padding:7px 10px;border:1px solid var(--hair)}
 .story-options [aria-pressed=true],.story-themes [aria-pressed=true] {background:var(--soft);border-color:var(--signal);color:var(--signal);font-weight:650}
@@ -210,7 +210,8 @@ const fmtTs = (t) => new Date(t).toLocaleString("ru-RU", { timeZone: athleteTime
 const SHORT = { endurance: "Z2", recovery: "Восст.", tempo: "Темп", sweet_spot: "SS", threshold: "Порог", vo2max: "VO2",
   anaerobic: "Анаэр.", sprint: "Спринт", long_ride: "Длит.", race_specific: "Спец.", strength: "Сила", race: "Старт", rest: "Отдых" };
 // стили карточки для Stories — те же ключи, что в exporters/story.STYLES (сервер проверяет ключ)
-const STORY_STYLES = [{ key: "map", name: "Маршрут", about: "оливковая линия и крупная дистанция" },
+const STORY_STYLES = [{ key: "sticker", name: "Стикер", about: "компактный трек и до трёх показателей" },
+  { key: "map", name: "Маршрут", about: "оливковая линия и крупная дистанция" },
   { key: "journal", name: "Гонка", about: "контрастный трек и крупные цифры" },
   { key: "list", name: "Минимал", about: "тонкая медная линия и компактные цифры" },
   { key: "brevet", name: "Бревет", about: "антиква и разметка путевого листа" },
@@ -752,7 +753,7 @@ async function openAnalysis(id, name) {
       <button class="btn ghost" data-close>Закрыть</button></div>
     <div id="storyPick" hidden>
       <h3 id="styleTitle">Стиль карточки</h3>
-      <p class="muted">Пример на вымышленном треке. В чат придут обе версии твоей поездки.</p>
+      <p class="muted">Пример на вымышленном треке. В чат придут оба цвета.</p>
       <div class="story-themes" role="group" aria-label="Фон примера">
         <button data-bg="light" aria-pressed="false">Светлый фон</button>
         <button data-bg="dark" aria-pressed="true">Тёмный фон</button>
@@ -760,12 +761,12 @@ async function openAnalysis(id, name) {
       <div class="story-layout">
         <div class="story-preview" role="img"></div>
         <div class="story-options" role="group" aria-label="Дизайн">
-          ${STORY_STYLES.map(st=>`<button data-design="${st.key}" aria-pressed="${st.key==="journal"}">${esc(st.name)}</button>`).join("")}
+          ${STORY_STYLES.map(st=>`<button data-design="${st.key}" aria-pressed="${st.key==="sticker"}">${esc(st.name)}</button>`).join("")}
         </div>
       </div>
       <div id="storyDescription" aria-live="polite"></div>
-      <p class="muted">Два прозрачных PNG · 1080 × 1920. Без GPS остаются только показатели. Ничего не публикуется.</p>
-      <button class="btn primary wide act" data-story="journal">Отправить 2 PNG в чат</button>
+      <p class="muted"><span id="storyFormat"></span> Без GPS — только показатели.</p>
+      <button class="btn primary wide act" data-story="sticker">Отправить 2 PNG в чат</button>
     </div>
     ${a.html ? `<p class="muted">Пересчёт обновляет только разбор: выполнение и план не меняются.</p>` : ""}`);
   if (a.fuel) {
@@ -792,6 +793,9 @@ function bindStoryPicker(id) {
     preview.style.setProperty("--style-x", (index * 100 / (STORY_STYLES.length-1))+"%");
     preview.style.setProperty("--style-y", light?"0%":"100%");
     preview.setAttribute("aria-label",st.name + " · " + (light?"светлый":"тёмный") + " фон · " + st.about);
+    $("#storyFormat").textContent = st.key==="sticker"
+      ? "PNG без лишних полей. Добавь поверх фото, перемести и измени размер."
+      : "Прозрачный PNG · 1080 × 1920.";
     $("#storyDescription").innerHTML = `<strong>${esc(st.name)}</strong> · <span class="muted">${esc(st.about)}</span>`;
   }
   opener.onclick = () => {
