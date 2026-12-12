@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://*.trycloudflare.com https://*.ts.net; object-src 'none'; base-uri 'none'">
-<meta name="coach-ui" content="ride-20261212">
+<meta name="coach-ui" content="ride-story-20261212">
 <title>Велотренер</title>
 <script src="https://telegram.org/js/telegram-web-app.js?64"></script>
 <style>
@@ -60,8 +60,7 @@ section:has(> .session:first-child),#dayCard {background:none;padding:0}
 .btn.primary {color:var(--on-signal);background:var(--signal)}
 .btn.ghost {background:var(--card);border:1px solid var(--hair)}
 .row .btn {flex:1 1 auto}
-.btn.act[data-option],.story-option {display:block;width:100%;margin-top:8px;text-align:left}
-.story-option span {display:block}
+.btn.act[data-option] {display:block;width:100%;margin-top:8px;text-align:left}
 details.more {margin-top:8px}
 details.more summary {display:flex;list-style:none;background:var(--card);justify-content:space-between;text-align:left}
 summary::-webkit-details-marker {display:none}
@@ -163,6 +162,22 @@ body.offline .act {opacity:.45;pointer-events:none}
 .ride h2,.long-name {hyphens:auto}
 #dayCard .session-body:empty {display:none}
 @media(min-width:660px){.tabs{padding-inline:calc((100vw - 660px)/2)}}
+#sheetBody:has(#storyPick:not([hidden])) > :not(.sheet-close,#storyPick) {display:none}
+#sheetBody:has(#storyPick:not([hidden])) .sheet-close {float:right}
+#storyPick h3 {min-height:44px;display:flex;align-items:center}
+#storyPick {padding-top:0}
+.story-layout {display:grid;grid-template-columns:minmax(0,1.14fr) minmax(0,1fr);gap:12px;align-items:center;margin:10px 0}
+.story-preview {width:100%;aspect-ratio:9/16;border-radius:12px;background-color:var(--paper);
+  background-image:url("story-samples-v1.png");background-size:600% 200%;background-position:var(--style-x,20%) var(--style-y,100%)}
+.story-options {display:grid;gap:4px}
+.story-options button,.story-themes button {font-size:.94rem;border-radius:12px;text-align:left;padding:7px 10px;border:1px solid var(--hair)}
+.story-options [aria-pressed=true],.story-themes [aria-pressed=true] {background:var(--soft);border-color:var(--signal);color:var(--signal);font-weight:650}
+.story-options [aria-pressed=true]::before {content:"✓ "}
+.story-themes {display:flex;gap:6px;margin-top:8px}
+.story-themes button {flex:1;text-align:center}
+#storyPick [data-story] {margin-top:10px}
+#storyPick [data-story]:disabled {opacity:1}
+@media(min-width:480px){.story-layout{grid-template-columns:184px 1fr}}
 </style>
 </head>
 <body>
@@ -196,7 +211,7 @@ const SHORT = { endurance: "Z2", recovery: "Восст.", tempo: "Темп", swe
   anaerobic: "Анаэр.", sprint: "Спринт", long_ride: "Длит.", race_specific: "Спец.", strength: "Сила", race: "Старт", rest: "Отдых" };
 // стили карточки для Stories — те же ключи, что в exporters/story.STYLES (сервер проверяет ключ)
 const STORY_STYLES = [{ key: "map", name: "Маршрут", about: "оливковая линия и крупная дистанция" },
-  { key: "journal", name: "Гонка", about: "синий акцент и цифры по центру" },
+  { key: "journal", name: "Гонка", about: "контрастный трек и крупные цифры" },
   { key: "list", name: "Минимал", about: "тонкая медная линия и компактные цифры" },
   { key: "brevet", name: "Бревет", about: "антиква и разметка путевого листа" },
   { key: "pulse", name: "Импульс", about: "цифры наверху и лиловый трек" },
@@ -288,6 +303,7 @@ function updateBack() {
   else tg.BackButton.hide();
 }
 function openSheet(html) {
+  $("#sheet").setAttribute("aria-labelledby","sheetTitle");
   const panel = $("#sheetBody");
   if (!$("#sheet").classList.contains("open")) opener = document.activeElement;
   panel.innerHTML = '<button class="sheet-close" aria-label="Закрыть" data-close>×</button>' + html;
@@ -307,6 +323,8 @@ function closeSheet() {
   updateBack();
 }
 function goBack() {
+  const picker = $("#storyPick");
+  if (picker && !picker.hidden) { $("#storyOpen").click(); return; }
   if ($("#sheet").classList.contains("open")) return closeSheet();
   if (current !== "today") show(previousTab || "today");
 }
@@ -344,9 +362,10 @@ async function doAct(btn, name, body, after) {
     if (!queued) haptic(r.ok ? "success" : "warning");
     if (r.html) {
       const label = queued ? "" : `<div class="label">${r.ok ? "Готово" : "Не выполнено"}</div>`;
-      const title = queued ? "Проверяем план" : name==="structure" ? (r.ok ? "Вариант выбран" : "Замена недоступна") : (btn.dataset.actionTitle || btn.textContent);
+      const title = queued ? "Проверяем план" : name==="story" ? (r.ok ? "Карточки в чате" : "Проверь чат") : name==="structure" ? (r.ok ? "Вариант выбран" : "Замена недоступна") : (btn.dataset.actionTitle || btn.textContent);
       openSheet(`${label}<h2 id="sheetTitle" class="display" style="font-size:28px;margin:6px 0 12px">${esc(title)}</h2>${rich(r.html)}
-        <div class="row" style="margin-top:14px"><button class="btn primary" data-close>Закрыть</button></div>`);
+        <div class="row" style="margin-top:14px">${name==="story"?'<button class="btn primary" id="storyChat">Перейти в чат</button>':""}<button class="btn ghost" data-close>Закрыть</button></div>`);
+      $("#storyChat")?.addEventListener("click",toChat);
     } else if (name==="structure") {
       openSheet(`<h2 id="sheetTitle">${r.ok?"Вариант выбран":"Замена недоступна"}</h2><p>${esc(r.text)}</p><button class="btn primary wide" data-close>Закрыть</button>`);
     } else toast(r.text || "Готово");
@@ -731,9 +750,23 @@ async function openAnalysis(id, name) {
     <div class="row" style="margin-top:16px"><button class="btn primary" id="storyOpen" aria-expanded="false" aria-controls="storyPick">Для сторис</button>
       <button class="btn act" id="run">${a.html ? "Пересчитать разбор" : "Разобрать"}</button>
       <button class="btn ghost" data-close>Закрыть</button></div>
-    <div id="storyPick" hidden><div class="label" style="margin-top:18px">для сторис · выбери стиль</div>
-      <div class="stack" style="margin-top:8px">${STORY_STYLES.map((st) => `<button class="btn act story-option" data-story="${st.key}" data-action-title="${esc(st.name)}">${esc(st.name)}<span class="muted">${esc(st.about)}</span></button>`).join("")}</div>
-      <p class="muted">Бот пришлёт в чат две прозрачные PNG документами — для светлого и тёмного фото.</p></div>
+    <div id="storyPick" hidden>
+      <h3 id="styleTitle">Стиль карточки</h3>
+      <p class="muted">Пример на вымышленном треке. В чат придут обе версии твоей поездки.</p>
+      <div class="story-themes" role="group" aria-label="Фон примера">
+        <button data-bg="light" aria-pressed="false">Светлый фон</button>
+        <button data-bg="dark" aria-pressed="true">Тёмный фон</button>
+      </div>
+      <div class="story-layout">
+        <div class="story-preview" role="img"></div>
+        <div class="story-options" role="group" aria-label="Дизайн">
+          ${STORY_STYLES.map(st=>`<button data-design="${st.key}" aria-pressed="${st.key==="journal"}">${esc(st.name)}</button>`).join("")}
+        </div>
+      </div>
+      <div id="storyDescription" aria-live="polite"></div>
+      <p class="muted">Два прозрачных PNG · 1080 × 1920. Без GPS остаются только показатели. Ничего не публикуется.</p>
+      <button class="btn primary wide act" data-story="journal">Отправить 2 PNG в чат</button>
+    </div>
     ${a.html ? `<p class="muted">Пересчёт обновляет только разбор: выполнение и план не меняются.</p>` : ""}`);
   if (a.fuel) {
     $("#tolerance").value = a.fuel.tolerance || "";
@@ -745,9 +778,43 @@ async function openAnalysis(id, name) {
     });
   }
   $("#run").addEventListener("click", (e) => doAct(e.target, "analyze", { id, refresh: !!a.html }));
-  $("#storyOpen").addEventListener("click", (e) => { const p = $("#storyPick"); p.hidden = !p.hidden;
-    e.target.setAttribute("aria-expanded", String(!p.hidden)); if (!p.hidden) p.scrollIntoView({ block: "nearest", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth" }); });
-  $("#sheetBody").querySelectorAll("[data-story]").forEach((b) => b.addEventListener("click", () => doAct(b, "story", { id, style: b.dataset.story })));
+  bindStoryPicker(id);
+}
+
+function bindStoryPicker(id) {
+  const panel = $("#storyPick"), opener = $("#storyOpen");
+  const b = $("[data-story]",panel), preview = $(".story-preview",panel);
+  const designs = panel.querySelectorAll("[data-design]"), themes = panel.querySelectorAll("[data-bg]");
+  function update() {
+    const index = STORY_STYLES.findIndex(st=>st.key===b.dataset.story);
+    const st = STORY_STYLES[index];
+    const light = themes[0].getAttribute("aria-pressed")==="true";
+    preview.style.setProperty("--style-x", (index * 100 / (STORY_STYLES.length-1))+"%");
+    preview.style.setProperty("--style-y", light?"0%":"100%");
+    preview.setAttribute("aria-label",st.name + " · " + (light?"светлый":"тёмный") + " фон · " + st.about);
+    $("#storyDescription").innerHTML = `<strong>${esc(st.name)}</strong> · <span class="muted">${esc(st.about)}</span>`;
+  }
+  opener.onclick = () => {
+    panel.hidden = !panel.hidden;
+    opener.setAttribute("aria-expanded",String(!panel.hidden));
+    if (panel.hidden) { $("#sheet").setAttribute("aria-labelledby","sheetTitle"); opener.focus(); opener.scrollIntoView({block:"center"}); return; }
+    update();
+    $("#sheet").setAttribute("aria-labelledby","styleTitle");
+    $("#sheetBody").scrollTop = 0;
+    $('[aria-pressed="true"]',panel).focus({preventScroll:true});
+  };
+  for (const group of [designs,themes]) group.forEach(button=>button.onclick=()=>{
+    if (b.disabled) return;
+    group.forEach(x=>x.setAttribute("aria-pressed",String(x===button)));
+    if (button.dataset.design) b.dataset.story = button.dataset.design;
+    update();
+  });
+  b.onclick = async () => {
+    if (b.disabled) return;
+    b.textContent = "Готовим карточки…";
+    try { await doAct(b, "story", { id, style: b.dataset.story }); }
+    finally { b.textContent = "Отправить 2 PNG в чат"; }
+  };
 }
 
 // Линии 2px, одна ось, пропуск данных — разрыв линии; перекрестие и подсказка с датой.
