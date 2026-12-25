@@ -242,6 +242,9 @@ const STORY_STYLES = [{ key: "sticker", name: "Стикер", about: "компа
 // студия карточек Editorial — ключи из app/cards.NAMES и exporters/editorial (сервер проверяет каждый)
 const CARD = {
   stickers: { route:"Маршрут", distance:"Дистанция", stats:"Показатели", compact:"Компакт", power:"Мощность", elevation:"Высота" },
+  overlays: { "o-map":"Линия", "o-total":"Итог", "o-km":"Километры", "o-climb":"Рельеф", "o-pace":"Темп", "o-disc":"Круг",
+    "o-side":"Колонка", "o-telemetry":"Датчики" },
+  lines: { solid:"Сплошная", thin:"Тонкая", outline:"Контур", dash:"Штрих", dots:"Точки", speed:"Цвет по скорости" },
   posters: { orbit:"Орбита", trace:"Трасса", layers:"Слои", grid:"Сетка", report:"Отчёт сезона" },
   themes: { "accent-white":["Белый + акцент","#fff"], "accent-black":["Чёрный + акцент","#111"], "mono-white":["Белый","#fff"],
     "mono-black":["Чёрный","#111"], paper:["Бумага","#efebe3"], dark:["Тёмная","#222"] },
@@ -818,7 +821,7 @@ async function openAnalysis(id, name) {
 
 // ---------- студия карточек: превью рисует сервер той же функцией, что и файл в чат
 let studio = { template:"route", theme:"accent-white", fmt:"story", font:"wide", accent:null, ink:null, metrics:[], photo:null,
-  dim:0.35, graphic:1, scale:1, page:1 };
+  dim:0.35, graphic:1, scale:1, page:1, line:"solid", roads_alpha:0.24, roads_reach:null, fill:0.28 };
 let studioPhoto = null;  // JPEG в памяти страницы: если бот перезапустился, фото уйдёт повторно
 function readPhoto(file) {  // уменьшаем на телефоне; перекодирование убирает EXIF с местом съёмки
   return new Promise((ok, fail) => {
@@ -848,7 +851,13 @@ function openStudio(id, name) {
     <p class="muted" style="margin:.2rem 0 0">${esc(name)}</p>
     <div class="studio-view"><div class="studio-stage"><img alt="" hidden><div class="studio-state" role="status"></div></div></div>
     ${group("template", "Стикер этой поездки", `<div class="chips">${chips("template", CARD.stickers, k => s.template === k)}</div>`)}
+    ${group("template", "Накладка: маршрут, дороги, графики", `<div class="chips">${chips("template", CARD.overlays, k => s.template === k)}</div>`)}
     ${group("template", "Постер сезона", `<div class="chips">${chips("template", CARD.posters, k => s.template === k)}</div>`)}
+    ${group("line", "Линия маршрута", `<div class="chips">${chips("line", CARD.lines, k => s.line === k)}</div>`)}
+    ${group("roads", "Дороги вокруг", `<label class="studio-line"><span>Видимость</span><input type="range" data-range="roads_alpha" min="0" max="1" step="0.02"><output></output></label>
+      <label class="studio-line"><span>Дальность</span><input type="range" data-range="roads_reach" min="0" max="1" step="0.05"><output></output></label>
+      <p class="muted">Видимость 0 — без дорог. Дальность: слева только вплотную к треку, справа вся округа.</p>`)}
+    ${group("fill", "Заливка под графиками", `<label class="studio-line"><span>Видимость</span><input type="range" data-range="fill" min="0" max="1" step="0.02"><output></output></label>`)}
     ${group("page", "Страница отчёта", '<div class="chips" id="studioPages"></div>')}
     ${group("theme", "Тема", `<div class="chips">${chips("theme", CARD.themes, k => s.theme === k)}</div>`)}
     ${group("fmt", "Формат", `<div class="chips">${chips("fmt", CARD.formats, k => s.fmt === k)}</div>`)}
@@ -869,25 +878,29 @@ function openStudio(id, name) {
   const panel = $("#sheetBody"), stage = $(".studio-stage", panel), img = $("img", stage), state = $(".studio-state", stage);
   const alive = () => stage.isConnected;
   const all = (q) => [...panel.querySelectorAll(q)];
-  const sticker = () => s.template in CARD.stickers;
+  const overlay = () => s.template in CARD.overlays;
+  const sticker = () => s.template in CARD.stickers || overlay();
+  const reach = () => s.roads_reach ?? (s.template === "o-disc" ? 1 : 0.25);
   const glass = (t) => t !== "paper" && t !== "dark";
   let version = 0, pages = 8, stickers = null, timer, running = false, again = false, valid = false, sending = false;
 
   function paint() {
     if (sticker() && !glass(s.theme)) s.theme = s.theme === "paper" ? "accent-black" : "accent-white";
     const report = s.template === "report", photo = !!s.photo && !sticker();
-    const shown = { template:true, theme:true, color:true, scale:true, page:report, fmt:!sticker(), photo:!sticker(), font:!report,
-      metrics:!report && s.template !== "elevation", graphic:s.template === "route" || !sticker() };
+    const shown = { template:true, theme:true, color:true, scale:true, page:report, fmt:!sticker(), photo:!sticker(),
+      font:overlay() ? s.template === "o-total" || s.template === "o-side" : !report,
+      metrics:!report && s.template !== "elevation" && s.template !== "o-map", line:overlay(), roads:overlay(),
+      fill:s.template === "o-climb" || s.template === "o-telemetry", graphic:s.template === "route" || !sticker() };
     all("[data-group]").forEach(g => g.hidden = !shown[g.dataset.group]);
     $("#studioPages").innerHTML = Array.from({ length:pages }, (_, i) =>
       `<button data-set="page" data-value="${i + 1}" aria-pressed="${s.page === i + 1}">${i + 1}</button>`).join("");
     all("[data-set]").forEach(b => {
       const k = b.dataset.set, v = b.dataset.value;
       b.setAttribute("aria-pressed", String(k === "metrics" ? s.metrics.includes(v) : String(s[k]) === v));
-      b.disabled = (k === "theme" && sticker() && !glass(v)) || (k === "template" && !!stickers && v in CARD.stickers && !stickers.includes(v))
+      b.disabled = (k === "theme" && sticker() && !glass(v)) || (k === "template" && !!stickers && !(v in CARD.posters) && !stickers.includes(v))
         || (k === "metrics" && v === "rides" && sticker());
     });
-    all("[data-range]").forEach(r => { r.value = s[r.dataset.range]; r.parentElement.querySelector("output").textContent = Math.round(r.value * 100) + " %"; });
+    all("[data-range]").forEach(r => { r.value = r.dataset.range === "roads_reach" ? reach() : s[r.dataset.range]; r.disabled = r.dataset.range === "roads_reach" && !s.roads_alpha; r.parentElement.querySelector("output").textContent = Math.round(r.value * 100) + " %"; });
     const base = { ink:CARD.themes[s.theme][1], accent:s.theme.startsWith("mono") ? CARD.themes[s.theme][1] : "#fc4c02" };
     if (s.theme === "paper") base.ink = "#111111";
     if (s.theme === "dark") base.ink = "#ffffff";
@@ -895,7 +908,7 @@ function openStudio(id, name) {
     $("#studioColors").disabled = !s.accent && !s.ink;
     $("#studioNoPhoto").disabled = !s.photo; $("#studioDim").hidden = !photo;
     $("#studioMetrics").textContent = s.metrics.length ? "Порядок — как нажимал. Показатель без данных не рисуется." : "Сейчас набор шаблона.";
-    $("#studioSend").textContent = report ? "Отправить страницу в чат" : "Отправить PNG в чат";
+    $("#studioSend").textContent = report ? "Отправить страницу в чат" : overlay() ? "Отправить PNG и PDF в чат" : "Отправить PNG в чат";
     $("#studioAll").hidden = !report; $("#studioAll").textContent = `Отправить все страницы (${pages})`;
     stage.dataset.back = photo || !glass(s.theme) ? "" : s.theme.endsWith("white") ? "dark" : "light";
     $("#studioSend").disabled = $("#studioAll").disabled = !valid || sending;
@@ -917,10 +930,10 @@ function openStudio(id, name) {
       if (r.photo_gone) { if (studioPhoto) s.photo = (await post("card_photo", { photo:studioPhoto }, 90000)).photo; else s.photo = null; again = true; }
       else if (!r.ok && stickers && sticker() && !stickers.includes(s.template) && stickers.length) { s.template = stickers[0]; again = true; }
       else if (!r.ok) { state.textContent = r.text; img.hidden = true; }
-      else if (!r.image) { state.textContent = `Загружаем треки сезона: ${r.load.ready} из ${r.load.total}`; wait = 1500; }
+      else if (!r.image) { state.textContent = r.load.roads ? "Загружаем дороги. Для длинной поездки — до пары минут" : `Загружаем треки сезона: ${r.load.ready} из ${r.load.total}`; wait = 1500; }
       else if (!again && asked === version) {
         img.src = r.image; img.hidden = false; state.textContent = ""; valid = true;
-        const title = CARD.stickers[s.template] || CARD.posters[s.template];
+        const title = CARD.stickers[s.template] || CARD.overlays[s.template] || CARD.posters[s.template];
         img.alt = `Превью: ${title}, ${CARD.themes[s.theme][0]}`;
         $("#studioInfo").textContent = `PNG ${r.size[0] * s.scale} × ${r.size[1] * s.scale}${s.photo && !sticker() || !glass(s.theme) ? "" : ", прозрачный фон"}. ${r.note || ""}`;
       }
