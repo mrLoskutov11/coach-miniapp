@@ -178,6 +178,28 @@ body.offline .act {opacity:.45;pointer-events:none}
 #storyPick [data-story] {margin-top:10px}
 #storyPick [data-story]:disabled {opacity:1}
 @media(min-width:480px){.story-layout{grid-template-columns:184px 1fr}}
+[hidden] {display:none!important}
+.studio-view {position:sticky;top:-12px;z-index:2;background:var(--card);padding:8px 0 10px;margin-top:6px}
+.studio-stage {position:relative;display:flex;align-items:center;justify-content:center;height:min(46vh,460px);border-radius:14px;background:var(--paper);overflow:hidden;padding:10px}
+.studio-stage[data-back=light] {background:#d9dde2}
+.studio-stage[data-back=dark] {background:#2b3440}
+.studio-stage img {display:block;max-width:100%;max-height:100%;object-fit:contain}
+.studio-stage.busy img {opacity:.45}
+.studio-state {position:absolute;inset:auto 10px 10px;padding:8px 12px;border-radius:12px;background:var(--card);color:var(--ink);font-size:.875rem;text-align:center}
+.studio-state:empty {display:none}
+.studio-group {border:0;margin:14px 0 0;padding:0;min-width:0}
+.studio-group legend {padding:0;margin-bottom:6px;font-weight:600;font-size:.94rem}
+.chips {display:flex;flex-wrap:wrap;gap:6px}
+.chips button,.chips .file {display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:8px 13px;border:1px solid var(--hair);border-radius:12px;font-size:.94rem;cursor:pointer}
+.chips button[aria-pressed=true] {background:var(--soft);border-color:var(--signal);color:var(--signal);font-weight:650}
+.chips button:disabled {opacity:.4;cursor:default}
+.chips .file:focus-within {outline:3px solid var(--series-2);outline-offset:2px}
+.chips .file input {position:absolute;width:1px;height:1px;opacity:0}
+.swatch {width:16px;height:16px;border-radius:50%;border:1px solid var(--hair-strong)}
+#sheetBody .studio-line {display:flex;align-items:center;gap:12px;margin:8px 0 0;min-height:44px}
+.studio-line input[type=range] {flex:1;min-height:44px;accent-color:var(--signal)}
+.studio-line input[type=color] {width:52px;height:44px;padding:2px;border:1px solid var(--hair-strong);border-radius:10px;background:none}
+.studio-line output {min-width:3.2em;text-align:right;font-variant-numeric:tabular-nums}
 </style>
 </head>
 <body>
@@ -217,6 +239,16 @@ const STORY_STYLES = [{ key: "sticker", name: "Стикер", about: "компа
   { key: "brevet", name: "Бревет", about: "антиква и разметка путевого листа" },
   { key: "pulse", name: "Импульс", about: "цифры наверху и лиловый трек" },
   { key: "badge", name: "Шеврон", about: "угловая рамка и мятная линия" }];
+// студия карточек Editorial — ключи из app/cards.NAMES и exporters/editorial (сервер проверяет каждый)
+const CARD = {
+  stickers: { route:"Маршрут", distance:"Дистанция", stats:"Показатели", compact:"Компакт", power:"Мощность", elevation:"Высота" },
+  posters: { orbit:"Орбита", trace:"Трасса", layers:"Слои", grid:"Сетка", report:"Отчёт сезона" },
+  themes: { "accent-white":["Белый + акцент","#fff"], "accent-black":["Чёрный + акцент","#111"], "mono-white":["Белый","#fff"],
+    "mono-black":["Чёрный","#111"], paper:["Бумага","#efebe3"], dark:["Тёмная","#222"] },
+  fonts: { wide:"Широкий", condensed:"Узкий", grotesk:"Гротеск", mono:"Моно", digital:"Цифровой" },
+  formats: { story:"9:16 Stories", feed:"3:4 лента", square:"1:1 квадрат" },
+  metrics: { distance:"Дистанция", time:"Время", elevation:"Набор", speed:"Скорость", power:"Средняя мощность", np:"NP", wkg:"Вт/кг", rides:"Поездки" },
+};
 const REC = { green: ["good", "Готов к работе"], amber: ["warning", "Осторожно"], red: ["critical", "Отдых"] };
 
 // ---------- тема Telegram
@@ -254,8 +286,8 @@ async function api(path) {
     throw Object.assign(e, { offline: true });
   }
 }
-async function post(name, body) {
-  const r = await fetch(`${API || ""}/api/act/${name}`, { method: "POST", cache: "no-store", signal: AbortSignal.timeout(30000),
+async function post(name, body, timeout = 30000) {
+  const r = await fetch(`${API || ""}/api/act/${name}`, { method: "POST", cache: "no-store", signal: AbortSignal.timeout(timeout),
     headers: { "X-Telegram-Init-Data": INIT, "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
   if (r.status === 401) { status("auth"); throw Object.assign(new Error("auth"), {auth:true}); }
   if (!r.ok) throw new Error(String(r.status));
@@ -749,6 +781,7 @@ async function openAnalysis(id, name) {
     ${a.fatigue ? `<div class="kv"><div>Дрейф Pw:HR</div><div>${a.fatigue.decoupling != null ? a.fatigue.decoupling + " %" : "мало равномерных участков"}</div>
       ${Object.entries(a.fatigue.after_kj).map(([kj, per]) => `<div>После ${kj} кДж</div><div>${Object.entries(per).map(([d, w]) => d + " мин " + w + " Вт").join(" · ")}</div>`).join("")}</div>` : ""}
     <div class="row" style="margin-top:16px"><button class="btn primary" id="storyOpen" aria-expanded="false" aria-controls="storyPick">Для сторис</button>
+      <button class="btn act" id="studioOpen">Студия карточек</button>
       <button class="btn act" id="run">${a.html ? "Пересчитать разбор" : "Разобрать"}</button>
       <button class="btn ghost" data-close>Закрыть</button></div>
     <div id="storyPick" hidden>
@@ -780,6 +813,177 @@ async function openAnalysis(id, name) {
   }
   $("#run").addEventListener("click", (e) => doAct(e.target, "analyze", { id, refresh: !!a.html }));
   bindStoryPicker(id);
+  $("#studioOpen").addEventListener("click", () => openStudio(id, name));
+}
+
+// ---------- студия карточек: превью рисует сервер той же функцией, что и файл в чат
+let studio = { template:"route", theme:"accent-white", fmt:"story", font:"wide", accent:null, ink:null, metrics:[], photo:null,
+  dim:0.35, graphic:1, scale:1, page:1 };
+let studioPhoto = null;  // JPEG в памяти страницы: если бот перезапустился, фото уйдёт повторно
+function readPhoto(file) {  // уменьшаем на телефоне; перекодирование убирает EXIF с местом съёмки
+  return new Promise((ok, fail) => {
+    const reader = new FileReader();
+    reader.onerror = fail;
+    reader.onload = () => {
+      const img = new Image();
+      img.onerror = fail;
+      img.onload = () => {
+        const k = Math.min(1, 2400 / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement("canvas");
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+        ok(c.toDataURL("image/jpeg", 0.88).split(",")[1]);
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+function openStudio(id, name) {
+  const s = studio;
+  const chips = (key, items, on) => Object.entries(items).map(([k, v]) =>
+    `<button data-set="${key}" data-value="${k}" aria-pressed="${on(k)}">${Array.isArray(v) ? `<span class="swatch" style="background:${v[1]}"></span>${v[0]}` : v}</button>`).join("");
+  const group = (key, title, body) => `<fieldset class="studio-group" data-group="${key}"><legend>${title}</legend>${body}</fieldset>`;
+  openSheet(`<button class="btn ghost" id="studioBack">‹ Разбор</button>
+    <h2 id="sheetTitle" class="display" style="font-size:26px;margin:10px 0 0">Студия карточек</h2>
+    <p class="muted" style="margin:.2rem 0 0">${esc(name)}</p>
+    <div class="studio-view"><div class="studio-stage"><img alt="" hidden><div class="studio-state" role="status"></div></div></div>
+    ${group("template", "Стикер этой поездки", `<div class="chips">${chips("template", CARD.stickers, k => s.template === k)}</div>`)}
+    ${group("template", "Постер сезона", `<div class="chips">${chips("template", CARD.posters, k => s.template === k)}</div>`)}
+    ${group("page", "Страница отчёта", '<div class="chips" id="studioPages"></div>')}
+    ${group("theme", "Тема", `<div class="chips">${chips("theme", CARD.themes, k => s.theme === k)}</div>`)}
+    ${group("fmt", "Формат", `<div class="chips">${chips("fmt", CARD.formats, k => s.fmt === k)}</div>`)}
+    ${group("photo", "Фотография", `<div class="chips"><label class="file" style="margin:0">Выбрать фото<input type="file" accept="image/*" id="studioFile"></label>
+      <button id="studioNoPhoto">Убрать фото</button></div>
+      <label class="studio-line" id="studioDim"><span>Затемнение</span><input type="range" data-range="dim" min="0" max="0.8" step="0.05"><output></output></label>`)}
+    ${group("font", "Шрифт числа", `<div class="chips">${chips("font", CARD.fonts, k => s.font === k)}</div>`)}
+    ${group("metrics", "Показатели · до четырёх", `<div class="chips">${chips("metrics", CARD.metrics, k => s.metrics.includes(k))}</div>
+      <p class="muted" id="studioMetrics"></p>`)}
+    ${group("graphic", "Масштаб графики", '<label class="studio-line"><input type="range" data-range="graphic" min="0.6" max="1.4" step="0.05" aria-label="Масштаб графики"><output></output></label>')}
+    ${group("color", "Свои цвета", `<label class="studio-line"><span style="flex:1">Акцент</span><input type="color" data-color="accent"></label>
+      <label class="studio-line"><span style="flex:1">Текст и линии</span><input type="color" data-color="ink"></label>
+      <div class="chips"><button id="studioColors">Вернуть цвета темы</button></div>`)}
+    ${group("scale", "Размер файла", `<div class="chips">${chips("scale", { 1:"Обычный", 2:"Двойной ×2" }, k => s.scale === +k)}</div>`)}
+    <p class="muted" id="studioInfo"></p>
+    <button class="btn primary wide act" id="studioSend">Отправить PNG в чат</button>
+    <button class="btn wide act" id="studioAll" hidden></button>`);
+  const panel = $("#sheetBody"), stage = $(".studio-stage", panel), img = $("img", stage), state = $(".studio-state", stage);
+  const alive = () => stage.isConnected;
+  const all = (q) => [...panel.querySelectorAll(q)];
+  const sticker = () => s.template in CARD.stickers;
+  const glass = (t) => t !== "paper" && t !== "dark";
+  let version = 0, pages = 8, stickers = null, timer, running = false, again = false, valid = false, sending = false;
+
+  function paint() {
+    if (sticker() && !glass(s.theme)) s.theme = s.theme === "paper" ? "accent-black" : "accent-white";
+    const report = s.template === "report", photo = !!s.photo && !sticker();
+    const shown = { template:true, theme:true, color:true, scale:true, page:report, fmt:!sticker(), photo:!sticker(), font:!report,
+      metrics:!report && s.template !== "elevation", graphic:s.template === "route" || !sticker() };
+    all("[data-group]").forEach(g => g.hidden = !shown[g.dataset.group]);
+    $("#studioPages").innerHTML = Array.from({ length:pages }, (_, i) =>
+      `<button data-set="page" data-value="${i + 1}" aria-pressed="${s.page === i + 1}">${i + 1}</button>`).join("");
+    all("[data-set]").forEach(b => {
+      const k = b.dataset.set, v = b.dataset.value;
+      b.setAttribute("aria-pressed", String(k === "metrics" ? s.metrics.includes(v) : String(s[k]) === v));
+      b.disabled = (k === "theme" && sticker() && !glass(v)) || (k === "template" && !!stickers && v in CARD.stickers && !stickers.includes(v))
+        || (k === "metrics" && v === "rides" && sticker());
+    });
+    all("[data-range]").forEach(r => { r.value = s[r.dataset.range]; r.parentElement.querySelector("output").textContent = Math.round(r.value * 100) + " %"; });
+    const base = { ink:CARD.themes[s.theme][1], accent:s.theme.startsWith("mono") ? CARD.themes[s.theme][1] : "#fc4c02" };
+    if (s.theme === "paper") base.ink = "#111111";
+    if (s.theme === "dark") base.ink = "#ffffff";
+    all("[data-color]").forEach(c => { const v = s[c.dataset.color] || base[c.dataset.color]; c.value = v.length === 4 ? "#" + [...v.slice(1)].map(x => x + x).join("") : v; });
+    $("#studioColors").disabled = !s.accent && !s.ink;
+    $("#studioNoPhoto").disabled = !s.photo; $("#studioDim").hidden = !photo;
+    $("#studioMetrics").textContent = s.metrics.length ? "Порядок — как нажимал. Показатель без данных не рисуется." : "Сейчас набор шаблона.";
+    $("#studioSend").textContent = report ? "Отправить страницу в чат" : "Отправить PNG в чат";
+    $("#studioAll").hidden = !report; $("#studioAll").textContent = `Отправить все страницы (${pages})`;
+    stage.dataset.back = photo || !glass(s.theme) ? "" : s.theme.endsWith("white") ? "dark" : "light";
+    $("#studioSend").disabled = $("#studioAll").disabled = !valid || sending;
+  }
+  const request = () => ({ id, ...s, metrics:s.metrics.filter(m => !(sticker() && m === "rides")), photo:sticker() ? null : s.photo });
+  function change() { version++; valid = false; paint(); clearTimeout(timer); timer = setTimeout(load, 200); }
+  async function load() {
+    if (!alive()) return;
+    if (running) { again = true; return; }
+    running = true; stage.classList.add("busy");
+    if (img.hidden) state.textContent = "Рисуем…";
+    let wait = 0;
+    const asked = version;
+    try {
+      const r = await post("card", request(), 60000);
+      if (!alive()) return;
+      stickers = r.stickers || stickers;
+      if (r.pages) { pages = r.pages; if (s.page > pages) { s.page = pages; again = true; } }
+      if (r.photo_gone) { if (studioPhoto) s.photo = (await post("card_photo", { photo:studioPhoto }, 90000)).photo; else s.photo = null; again = true; }
+      else if (!r.ok && stickers && sticker() && !stickers.includes(s.template) && stickers.length) { s.template = stickers[0]; again = true; }
+      else if (!r.ok) { state.textContent = r.text; img.hidden = true; }
+      else if (!r.image) { state.textContent = `Загружаем треки сезона: ${r.load.ready} из ${r.load.total}`; wait = 1500; }
+      else if (!again && asked === version) {
+        img.src = r.image; img.hidden = false; state.textContent = ""; valid = true;
+        const title = CARD.stickers[s.template] || CARD.posters[s.template];
+        img.alt = `Превью: ${title}, ${CARD.themes[s.theme][0]}`;
+        $("#studioInfo").textContent = `PNG ${r.size[0] * s.scale} × ${r.size[1] * s.scale}${s.photo && !sticker() || !glass(s.theme) ? "" : ", прозрачный фон"}. ${r.note || ""}`;
+      }
+    } catch (e) {
+      if (alive()) state.textContent = e.auth ? "Открой приложение из чата заново." : "Нет ответа. Измени любую настройку, чтобы повторить.";
+      again = false;
+    } finally { running = false; }
+    if (!alive()) return;
+    stage.classList.remove("busy"); paint();
+    if (again) { again = false; load(); } else if (wait) timer = setTimeout(load, wait);
+  }
+  async function send(list) {
+    if (sending || !valid) return;
+    sending = true; paint();
+    const body = request(), info = $("#studioInfo");
+    let done = 0, problem = "";
+    try {
+      for (const page of list) {
+        info.textContent = list.length > 1 ? `Отправляем ${page} из ${list.length}…` : "Отправляем…";
+        const r = await post("card_send", { ...body, page }, 120000);
+        if (!r.ok) { problem = r.text; break; }
+        done++;
+      }
+    } catch (e) { problem = "Отправка не подтверждена. Проверь чат перед повтором."; }
+    sending = false; haptic(problem ? "warning" : "success");
+    if (!alive()) { toast(problem || "Карточка в чате"); return; }
+    info.textContent = problem ? (done ? `Отправлено ${done} из ${list.length}. ` : "") + problem
+      : (done > 1 ? `Отправлено страниц: ${done}.` : "Карточка в чате.") + " На iPhone: открой документ → «Поделиться» → «Сохранить в Файлы».";
+    paint();
+  }
+  panel.onclick = (e) => {
+    const b = e.target.closest("[data-set]");
+    if (!b || !alive() || sending) return;
+    const k = b.dataset.set, v = b.dataset.value;
+    if (k === "metrics") {
+      if (s.metrics.includes(v)) s.metrics = s.metrics.filter(x => x !== v);
+      else if (s.metrics.length < 4) s.metrics = [...s.metrics, v];
+      else { toast("Можно выбрать до четырёх показателей"); return; }
+    } else s[k] = k === "page" || k === "scale" ? +v : v;
+    if (k === "scale" && valid) { paint(); load(); } else change();
+    if (k === "page") $(`[data-set=page][data-value="${v}"]`, panel)?.focus({ preventScroll:true });
+  };
+  all("[data-range]").forEach(r => r.oninput = () => { s[r.dataset.range] = +r.value; change(); });
+  all("[data-color]").forEach(c => c.oninput = () => { s[c.dataset.color] = c.value; change(); });
+  $("#studioColors").onclick = () => { s.accent = s.ink = null; change(); };
+  $("#studioNoPhoto").onclick = () => { s.photo = studioPhoto = null; change(); };
+  $("#studioFile").onchange = async (e) => {
+    const file = e.target.files[0]; e.target.value = "";
+    if (!file) return;
+    state.textContent = "Загружаем фото…";
+    try {
+      studioPhoto = await readPhoto(file);
+      const r = await post("card_photo", { photo:studioPhoto }, 90000);
+      if (!alive()) return;
+      s.photo = r.photo;
+      if (!glass(s.theme) || s.theme.endsWith("black")) s.theme = "accent-white";  // на затемнённом фото читается белый
+      change();
+    } catch (err) { if (alive()) state.textContent = "Фото не загрузилось. Попробуй другое."; }
+  };
+  $("#studioBack").onclick = () => openAnalysis(id, name);
+  $("#studioSend").onclick = () => send([s.page]);
+  $("#studioAll").onclick = () => send(Array.from({ length:pages }, (_, i) => i + 1));
+  paint(); load();
 }
 
 function bindStoryPicker(id) {
