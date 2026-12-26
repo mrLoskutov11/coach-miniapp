@@ -13,13 +13,14 @@ const FIELDS = { distance:"Дистанция, км", time:"Время, ч:мм"
   hr:"Средний пульс", hr_max:"Макс. пульс", cadence:"Каденс", intervals:"Интервалы", rides:"Число поездок" };
 const M = 64, W = 1080;
 const blank = () => ({ fmt:"story", font:"wide", ink:"#FFFFFF", accent:"#FC4C02", bg:null, photo:null, dim:0.35, scale:2, blocks:[] });
+const clean = (s) => ({ ...blank(), ...s, photo:null, blocks:s.blocks.filter(b => b.text !== "© OpenStreetMap") });  // первая версия ставила эту надпись сама
 let source = null, spec = blank(), data = null, sel = null, past = [], grid = false, fitFile = null, photoData = null, label = "";
 let auto = false;  // раскладку собрал сам конструктор: для другого источника соберём заново
 let version = 0, timer, running = false, again = false, valid = false, sending = false, presets = null;
 
 try {  // черновик раскладки на этом телефоне: без фото и данных поездки
   const d = JSON.parse(localStorage.getItem("coach-builder") || "null");
-  if (d && Array.isArray(d.spec?.blocks)) { source = d.source; label = d.label || ""; auto = !!d.auto; spec = { ...blank(), ...d.spec, photo:null }; }
+  if (d && Array.isArray(d.spec?.blocks)) { source = d.source; label = d.label || ""; auto = !!d.auto; spec = clean(d.spec); }
 } catch (e) {}
 const keep = () => { try { localStorage.setItem("coach-builder", JSON.stringify({ source, label, auto, spec:{ ...spec, photo:null } })); } catch (e) {} };
 
@@ -372,7 +373,7 @@ async function openTemplates() {
       const t = e.target.closest("[data-tpl],[data-my],[data-rm]");
       if (!t) return;
       if (t.dataset.tpl) { closeSheet(); return useTemplate(t.dataset.tpl); }
-      if (t.dataset.my) { const p = presets[+t.dataset.my]; closeSheet(); sel = null; edit(() => { spec = { ...blank(), ...JSON.parse(JSON.stringify(p.spec)), photo:null }; }); panel(); return; }
+      if (t.dataset.my) { const p = presets[+t.dataset.my]; closeSheet(); sel = null; edit(() => { spec = clean(JSON.parse(JSON.stringify(p.spec))); }); panel(); return; }
       if (t.dataset.sure !== "1") { t.dataset.sure = "1"; t.textContent = "Точно удалить?"; return; }
       await mine("preset_delete", { id:presets[+t.dataset.rm].id });
     };
@@ -517,8 +518,6 @@ VIEWS.builder = async (el) => {
     if (held !== t) { remember(); held = t; }
     edit(() => {
       if (sel === null && t.dataset.c) setSheet(key, t.value); else on[key] = t.dataset.r ? +t.value : t.value;
-      if (key === "roads_alpha" && +t.value && !spec.blocks.some(b => b.kind === "text" && b.text.includes("OpenStreetMap")) && spec.blocks.length < 24)
-        spec.blocks.push({ kind:"text", text:"© OpenStreetMap", x:M, y:Math.round(Math.min(H() - 40, Math.max(ZONE[spec.fmt][1] - 24, ...(data?.layers || []).filter(Boolean).map(l => l.box[3] + 14)))), size:24, font:"mono", align:"left" });
     }, true);
   });
   p.addEventListener("change", async (e) => {
