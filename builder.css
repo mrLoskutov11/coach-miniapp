@@ -1,0 +1,60 @@
+/* Конструктор статистики (ADR-0052). Токены и .chips, .btn, .studio-line — из index.html. */
+.b-src {display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;text-align:left;padding:10px 16px;margin-bottom:10px;background:var(--card);border-radius:14px}
+.b-src b {display:block;font-weight:650}
+.b-src>span:last-child {color:var(--signal);font-weight:600;flex:none}
+.b-work {position:sticky;top:0;z-index:3;margin:0 calc(-1*var(--pad)) 10px;padding:0 var(--pad) 8px;background:var(--paper)}
+.b-stage {position:relative;display:flex;align-items:center;justify-content:center;height:min(54vh,620px);border-radius:14px;overflow:hidden;padding:12px;background:#c9d0d8}
+.b-stage[data-back=dark] {background:#3a4552}
+.b-sheet {position:relative;height:100%;max-width:100%;aspect-ratio:var(--ratio);flex:none;user-select:none;-webkit-user-select:none;outline:1px solid #7f8b99;background-size:cover;background-position:center}
+.b-sheet.square {height:auto;width:min(100%,calc(min(54vh,620px) - 24px))}
+.b-sheet img {position:absolute;pointer-events:none;-webkit-user-drag:none}
+.b-flat {inset:0;width:100%;height:100%}
+.b-art,.b-sheet.live .b-flat {visibility:hidden}
+.b-sheet.live .b-art {visibility:visible}
+.b-item {position:absolute;min-width:0;min-height:0;touch-action:none;cursor:grab;border-radius:0}
+.b-item::before {content:"";position:absolute;inset:-9px}
+.b-item:active {opacity:1}
+.b-item[aria-pressed=true] {outline:2px solid #2f8bff;outline-offset:3px;z-index:2}
+@media(hover:hover){.b-item:hover:not([aria-pressed=true]) {outline:1px solid #2f8bff;outline-offset:3px}}
+.b-grip {position:absolute;width:44px;height:44px;margin:-22px;z-index:3;touch-action:none;cursor:nwse-resize}
+.b-grip::after {content:"";position:absolute;inset:14px;border-radius:50%;background:#fff;border:3px solid #2f8bff}
+.b-guide {position:absolute;background:#ff2f92;z-index:4;pointer-events:none}
+.b-grid {position:absolute;inset:0;pointer-events:none;background-image:linear-gradient(to right,#2f8bff55 1px,transparent 1px),linear-gradient(to bottom,#2f8bff55 1px,transparent 1px);background-size:calc(100%/18) calc(100%*60/var(--h))}
+.b-grid i {position:absolute;left:0;right:0;border-top:1px dashed #ff2f92}
+.b-state {position:absolute;inset:auto 12px 12px;z-index:5;padding:9px 12px;border-radius:12px;background:var(--card);font-size:.875rem;text-align:center}
+.b-state:empty {display:none}
+.b-state button {color:var(--signal);font-weight:600;min-height:32px;padding:0 8px}
+.b-bar {display:grid;grid-template-columns:repeat(4,auto);gap:6px;margin-top:8px}
+.b-bar .btn {padding:8px 2px;font-size:.88rem;white-space:nowrap;background:var(--card)}
+.b-bar .btn.primary {background:var(--signal)}
+.b-bar [aria-pressed=true] {background:var(--soft)}
+.b-list {display:flex;gap:6px;overflow-x:auto;margin:0 calc(-1*var(--pad)) 10px;padding:3px var(--pad);scrollbar-width:none}
+.b-list button {flex:none;padding:8px 13px;border-radius:12px;background:var(--card);font-size:.9rem;white-space:nowrap}
+.b-list button[aria-pressed=true] {background:var(--signal);color:var(--on-signal);font-weight:600}
+.b-list .none {text-decoration:line-through;color:var(--mute)}
+.b-icons {display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.b-icons button {display:grid;place-items:center;border:1px solid var(--hair);border-radius:12px}
+.b-icons svg {width:22px;height:22px;fill:currentColor}
+.b-panel textarea,.b-form input,.b-form textarea {display:block;width:100%;font-size:16px;font-family:inherit;color:inherit;background:var(--paper);border:1px solid var(--hair-strong);padding:11px;border-radius:12px;min-height:46px}
+.b-panel .studio-line {display:grid;grid-template-columns:7em 1fr;align-items:center}
+.b-panel .studio-line input {width:100%}
+.b-panel h2 {font-size:1.15rem}
+.b-panel .chips input[type=color] {width:30px;height:28px;padding:0;border:0;background:none}
+.b-form {display:grid;grid-template-columns:1fr 1fr;gap:4px 12px}
+.b-pick {display:block;width:100%;text-align:left;padding:12px 0;border-top:1px solid var(--hair)}
+.b-pick b {display:block;font-weight:600}
+.b-start button {display:block;width:100%;text-align:left;padding:14px 0;border-top:1px solid var(--hair)}
+.b-start button:first-of-type {border:0}
+.b-start b {display:block;font-size:1.1rem;font-weight:650}
+.b-mine {display:flex;gap:6px;margin-top:6px}
+.b-mine .btn:first-child {flex:1;justify-content:flex-start}
+@media(min-width:900px){
+  body:has(#builder) {max-width:1080px}
+  #builder {display:grid;grid-template-columns:minmax(0,1.15fr) minmax(320px,1fr);column-gap:20px;align-items:start}
+  #builder .b-src {grid-column:1/-1}
+  #builder .b-work {margin:0;padding:0;grid-row:2/span 4;top:12px}
+  #builder .b-stage {height:min(100vh - 300px,760px)}
+  #builder .b-sheet.square {width:min(100%,min(100vh - 324px,736px))}
+  #builder .b-list {flex-wrap:wrap;margin:0 0 10px;padding:0;grid-column:2}
+  #builder .b-panel,#builder .b-out {grid-column:2}
+}

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://telegram.org; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://*.trycloudflare.com https://*.ts.net; object-src 'none'; base-uri 'none'">
-<meta name="coach-ui" content="ride-sticker-20261212">
+<meta name="coach-ui" content="builder-20261226">
 <title>Велотренер</title>
 <script src="https://telegram.org/js/telegram-web-app.js?64"></script>
 <style>
@@ -128,8 +128,8 @@ details[open]>summary {padding-inline:0!important}
 svg text {fill:var(--mute);font:12px var(--body)}
 .tip {display:none;pointer-events:none;position:absolute;z-index:1;background:var(--card);box-shadow:0 3px 16px #102c5320;border:1px solid var(--hair);padding:6px;border-radius:10px;max-width:100%}
 .legend {gap:12px}
-.tabs {position:fixed;bottom:0;left:0;right:0;z-index:4;display:grid;grid-template-columns:repeat(5,1fr);background:var(--card);border-top:1px solid var(--hair);padding:5px env(safe-area-inset-right) calc(5px + var(--bottom)) env(safe-area-inset-left)}
-.tabs button {display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--mute);padding:6px 0;font-size:clamp(12px,.78rem,15px);line-height:1.15}
+.tabs {position:fixed;bottom:0;left:0;right:0;z-index:4;display:flex;background:var(--card);border-top:1px solid var(--hair);padding:5px env(safe-area-inset-right) calc(5px + var(--bottom)) env(safe-area-inset-left)}
+.tabs button {flex:1 1 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;color:var(--mute);padding:6px 0;font-size:clamp(12px,.78rem,15px);line-height:1.15}
 .tabs svg {width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:1.85;stroke-linecap:round;stroke-linejoin:round}
 .tabs button[aria-selected=true] {color:var(--signal);font-weight:700}
 .tabs button[aria-selected=true] svg {fill:var(--soft);stroke-width:2.3}
@@ -201,6 +201,7 @@ body.offline .act {opacity:.45;pointer-events:none}
 .studio-line input[type=color] {width:52px;height:44px;padding:2px;border:1px solid var(--hair-strong);border-radius:10px;background:none}
 .studio-line output {min-width:3.2em;text-align:right;font-variant-numeric:tabular-nums}
 </style>
+<link rel="stylesheet" href="builder.css?v=20261226">
 </head>
 <body>
 <header class="top">
@@ -213,6 +214,7 @@ body.offline .act {opacity:.45;pointer-events:none}
   <button role="tab" data-tab="today"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7v5l3 2"/></svg><span>Сегодня</span><i></i></button>
   <button role="tab" data-tab="calendar"><svg viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15" rx="1.5"/><path d="M3.5 10h17M8 3v4M16 3v4"/></svg><span>План</span><i></i></button>
   <button role="tab" data-tab="history"><svg viewBox="0 0 24 24"><path d="M4 18l4-6 4 3 4-7 4 5"/><path d="M4 21h16"/></svg><span>История</span><i></i></button>
+  <button role="tab" data-tab="builder"><svg viewBox="0 0 24 24"><rect x="4" y="3.5" width="16" height="17" rx="2"/><path d="M7.5 13.5l3-3.5 2.5 2 3.5-4M7.5 17h5"/></svg><span>Конструктор</span><i></i></button>
   <button role="tab" data-tab="form"><svg viewBox="0 0 24 24"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg><span>Форма</span><i></i></button>
   <button role="tab" data-tab="more"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/></svg><span>Ещё</span><i></i></button>
 </nav>
@@ -1097,13 +1099,14 @@ function lineChart(el, data, series, h, select) {
 // Refresh after sleep/backgrounding and across midnight in the athlete's timezone.
 let visibleDate = new Intl.DateTimeFormat("en-CA", { timeZone: athleteTimezone }).format(new Date());
 document.addEventListener("visibilitychange", () => {
-  if (!document.hidden && current && !$("#sheet").classList.contains("open")) show(current);
+  if (!document.hidden && current && current !== "builder" && !$("#sheet").classList.contains("open")) show(current);
 });
 setInterval(() => {
   const now = new Intl.DateTimeFormat("en-CA", { timeZone: athleteTimezone }).format(new Date());
-  if (!document.hidden && now !== visibleDate) { visibleDate = now; show(current || "today"); }
+  if (!document.hidden && now !== visibleDate) { visibleDate = now; if (current !== "builder") show(current || "today"); }
 }, 30000);
 show("today");
 </script>
+<script src="builder.js?v=20261226"></script>
 </body>
 </html>
