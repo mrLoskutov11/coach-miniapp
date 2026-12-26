@@ -874,7 +874,8 @@ function openStudio(id, name) {
     ${group("scale", "Размер файла", `<div class="chips">${chips("scale", { 1:"Обычный", 2:"Двойной ×2" }, k => s.scale === +k)}</div>`)}
     <p class="muted" id="studioInfo"></p>
     <button class="btn primary wide act" id="studioSend">Отправить PNG в чат</button>
-    <button class="btn wide act" id="studioAll" hidden></button>`);
+    <button class="btn wide act" id="studioAll" hidden></button>
+    <button class="btn wide act" id="studioParts" hidden>Отправить отдельными стикерами</button>`);
   const panel = $("#sheetBody"), stage = $(".studio-stage", panel), img = $("img", stage), state = $(".studio-state", stage);
   const alive = () => stage.isConnected;
   const all = (q) => [...panel.querySelectorAll(q)];
@@ -909,9 +910,10 @@ function openStudio(id, name) {
     $("#studioNoPhoto").disabled = !s.photo; $("#studioDim").hidden = !photo;
     $("#studioMetrics").textContent = s.metrics.length ? "Порядок — как нажимал. Показатель без данных не рисуется." : "Сейчас набор шаблона.";
     $("#studioSend").textContent = report ? "Отправить страницу в чат" : overlay() ? "Отправить PNG и PDF в чат" : "Отправить PNG в чат";
+    $("#studioParts").hidden = !overlay();
     $("#studioAll").hidden = !report; $("#studioAll").textContent = `Отправить все страницы (${pages})`;
     stage.dataset.back = photo || !glass(s.theme) ? "" : s.theme.endsWith("white") ? "dark" : "light";
-    $("#studioSend").disabled = $("#studioAll").disabled = !valid || sending;
+    $("#studioSend").disabled = $("#studioAll").disabled = $("#studioParts").disabled = !valid || sending;
   }
   const request = () => ({ id, ...s, metrics:s.metrics.filter(m => !(sticker() && m === "rides")), photo:sticker() ? null : s.photo });
   function change() { version++; valid = false; paint(); clearTimeout(timer); timer = setTimeout(load, 200); }
@@ -945,7 +947,7 @@ function openStudio(id, name) {
     stage.classList.remove("busy"); paint();
     if (again) { again = false; load(); } else if (wait) timer = setTimeout(load, wait);
   }
-  async function send(list) {
+  async function send(list, parts = false) {
     if (sending || !valid) return;
     sending = true; paint();
     const body = request(), info = $("#studioInfo");
@@ -953,7 +955,7 @@ function openStudio(id, name) {
     try {
       for (const page of list) {
         info.textContent = list.length > 1 ? `Отправляем ${page} из ${list.length}…` : "Отправляем…";
-        const r = await post("card_send", { ...body, page }, 120000);
+        const r = await post("card_send", { ...body, page, parts }, 120000);
         if (!r.ok) { problem = r.text; break; }
         done++;
       }
@@ -961,7 +963,7 @@ function openStudio(id, name) {
     sending = false; haptic(problem ? "warning" : "success");
     if (!alive()) { toast(problem || "Карточка в чате"); return; }
     info.textContent = problem ? (done ? `Отправлено ${done} из ${list.length}. ` : "") + problem
-      : (done > 1 ? `Отправлено страниц: ${done}.` : "Карточка в чате.") + " На iPhone: открой документ → «Поделиться» → «Сохранить в Файлы».";
+      : (done > 1 ? `Отправлено страниц: ${done}.` : parts ? "Стикеры в чате." : "Карточка в чате.") + " На iPhone: открой документ → «Поделиться» → «Сохранить в Файлы».";
     paint();
   }
   panel.onclick = (e) => {
@@ -995,6 +997,7 @@ function openStudio(id, name) {
   };
   $("#studioBack").onclick = () => openAnalysis(id, name);
   $("#studioSend").onclick = () => send([s.page]);
+  $("#studioParts").onclick = () => send([s.page], true);
   $("#studioAll").onclick = () => send(Array.from({ length:pages }, (_, i) => i + 1));
   paint(); load();
 }
