@@ -6,7 +6,8 @@ const FMT = { story:1920, feed:1440, square:1080 }, ZONE = { story:[262,1580], f
 const NAMES = {
   metric: { distance:"Дистанция", time:"Время", elevation:"Набор", speed:"Скорость", power:"Мощность", np:"NP", wkg:"Вт/кг", hr:"Пульс",
     cadence:"Каденс", intervals:"Интервалы", rides:"Поездки", laps:"Круги", hr_max:"Макс. пульс", power_max:"Макс. мощность",
-    speed_max:"Макс. скорость", work_kj:"Работа", date:"Дата" },
+    speed_max:"Макс. скорость", work_kj:"Работа", date:"Дата",
+    vs_everest:"Эверест", vs_kosygina:"Подъём на Косыгина", vs_ostankino:"Останкинская башня", vs_sadovoe:"Садовое кольцо", vs_mkad:"Круг по МКАД", vs_match:"Футбольный матч", vs_titanic:"Фильм «Титаник»" },
   chart: { power:"График мощности", heart:"График пульса", speed:"График скорости", altitude:"График высоты" },
   sticker: { ...CARD.stickers, ...CARD.overlays } };
 const FIELDS = { distance:"Дистанция, км", time:"Время, ч:мм", elevation:"Набор, м", power:"Средняя мощность, Вт", np:"NP, Вт", weight:"Вес, кг (для Вт/кг)",
@@ -340,7 +341,8 @@ function openAdd() {
   const group = (title, kind, keys, extra = {}) => keys.length ? field(title, `<div class="chips">${keys.map(k => `<button data-add="${kind}" data-key="${k}" aria-pressed="${on(kind, k) >= 0}">${esc(kind === "route" ? "Маршрут" : NAMES[kind][k])}${extra[k] ? ` <span class="meta">${esc(extra[k])}</span>` : ""}</button>`).join("")}</div>`) : "";
   const missing = [...Object.keys(NAMES.chart).filter(k => !data.charts.includes(k)).map(k => NAMES.chart[k].toLowerCase()), ...(data.route ? [] : ["маршрут"])];
   openSheet(`<h2 id="sheetTitle">Элементы листа</h2><p class="muted">Нажми, чтобы добавить. Нажми ещё раз, чтобы убрать.</p>
-    ${group("Цифры", "metric", Object.keys(NAMES.metric).filter(has), data.facts)}
+    ${group("Цифры", "metric", Object.keys(NAMES.metric).filter(k => has(k) && !k.startsWith("vs_")), data.facts)}
+    ${group("Сравнения · сколько раз", "metric", Object.keys(NAMES.metric).filter(k => has(k) && k.startsWith("vs_")), data.facts)}
     ${group("Графики и маршрут", "chart", data.charts)}${data.route ? `<div style="margin-top:6px">${group("", "route", [""]).replace("<legend></legend>", "")}</div>` : ""}
     ${field("Надпись", '<div class="chips"><button data-add="text">Добавить текст</button></div>')}
     ${group("Готовые накладки", "sticker", data.stickers)}
