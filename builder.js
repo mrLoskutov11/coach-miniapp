@@ -51,7 +51,41 @@ const ICONS = { left:"M3 3h2v18H3zM8 6h12v4H8zM8 14h7v4H8z", hmid:"M11 3h2v3h5v4
 
 const H = () => FMT[spec.fmt];
 const block = () => spec.blocks[sel];
-const box = (i) => data?.layers?.[i]?.box;
+const isFree = (b) => b.kind === "text" || b.kind === "metric";
+const zoomOf = (b) => b.zoom || 1;
+// Масштаб на листе: текст, который не помещается по ширине, сервер уменьшает сам (cap), и жест продолжается от видимого размера.
+const real = (i, b) => Math.min(zoomOf(b), data?.layers?.[i]?.cap ?? Infinity);
+// Где блок b стоит сейчас. Слой нарисован сервером при l.at; сдвиг и общий масштаб от точки (x, y) считаются точно, без нового запроса.
+function at(i, b = spec.blocks[i], part = "box") {
+  const l = data?.layers?.[i];
+  if (!l || !b || l.at.kind !== b.kind) return;
+  if (b.kind === "chart" && part === "box") return [b.x, b.y, b.x + b.w * zoomOf(b), b.y + b.h * zoomOf(b)];
+  const k = real(i, b) / real(i, l.at);
+  return l[part].map((v, n) => n % 2 ? b.y + (v - l.at.y) * k : b.x + (v - l.at.x) * k);
+}
+const box = (i) => at(i);
+const small = (i, b = spec.blocks[i]) => { const l = data?.layers?.[i]; return l?.small ? l.small * real(i, b) / real(i, l.at) : null; };
+const SMALL = 14, READABLE = 20;  // мельче SMALL надпись не уменьшаем; мельче READABLE — предупреждаем
+const least = (b) => { const words = b.label !== false || b.axis; return [words ? 180 : 60, 60 + (b.label !== false ? 48 : 0) + (b.axis ? 52 : 0)]; };  // график: место для подписей
+const effective = (i, b) => (isFree(b) ? b.size : b.w) * real(i, b);
+// Пределы коэффициента: мелкая надпись, размеры, которые принимает сервер, и край листа. Блок, уже выходящий за край, этот край не держит.
+function limits(i, b, [ax, ay]) {
+  const z = real(i, b), q = at(i, b);
+  let lo = isFree(b) ? 14 / effective(i, b) : 60 / (b.kind === "sticker" ? effective(i, b) : Math.min(b.w, b.h) * z);
+  let hi = isFree(b) ? 700 / effective(i, b) : Math.min(1400 / effective(i, b), b.kind === "sticker" ? Infinity : 2000 / (b.h * z));
+  if (q) {
+    const ink = at(i, b, "ink"), r = b.kind === "chart" ? q : [Math.min(q[0], ink[0] + 2), Math.min(q[1], ink[1] + 2), Math.max(q[2], ink[2] - 2), Math.max(q[3], ink[3] - 2)];
+    if (small(i, b)) lo = Math.max(lo, SMALL / small(i, b));
+    if (isFree(b)) hi = Math.min(hi, W / (q[2] - q[0]));
+    for (const [e, a, end] of [[r[0], ax, 0], [r[1], ay, 0], [r[2], ax, W], [r[3], ay, H()]])
+      if (end ? e > a + 1 && e <= end : e < a - 1 && e >= 0) hi = Math.min(hi, (end - a) / (e - a));
+  }
+  return [Math.min(1, lo), Math.max(1, hi)];
+}
+function scaled(i, b, k, [ax, ay]) {  // единственное место, где меняется общий масштаб: w, h и size остаются прежними
+  const zoom = Math.round(real(i, b) * k * 1e5) / 1e5, r = zoom / real(i, b);
+  return { ...b, zoom, x:Math.round(ax + (b.x - ax) * r), y:Math.round(ay + (b.y - ay) * r) };
+}
 const nameOf = (b) => b.kind === "text" ? `«${(b.text || "Текст").split("\n")[0].slice(0, 16)}»` : b.kind === "route" ? "Маршрут" : NAMES[b.kind][b.key];
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const light = (hex) => { const n = parseInt(hex.slice(1), 16); return (0.3 * (n >> 16) + 0.59 * (n >> 8 & 255) + 0.11 * (n & 255)) > 140; };
@@ -102,6 +136,7 @@ async function load() {
     else if (asked === version) {
       const fresh = !data;
       data = r; valid = true;
+      data.layers.forEach((l, i) => { if (l) { l.at = { ...spec.blocks[i] }; if (isFree(l.at) && l.zoom < zoomOf(l.at) - 1e-9) l.cap = l.zoom; } });
       state(r.load.roads ? "Загружаем дороги. Для длинной поездки — до пары минут" : "");
       if (r.load.roads) wait = 2500;
       if (fresh && !spec.blocks.length && !past.length) { const fmt = applyTemplate("route"); spec.fmt = fmt; auto = true; keep(); again = true; version++; }
@@ -145,8 +180,11 @@ const pct = (v, of) => (v / of * 100) + "%";
 function put(el, [x0, y0, x1, y1]) { el.style.left = pct(x0, W); el.style.top = pct(y0, H()); el.style.width = pct(x1 - x0, W); el.style.height = pct(y1 - y0, H()); }
 function stage() {
   const sheet = $("#bSheet");
+  if (hand) { late = true; return; }  // палец на листе: перерисуем, когда отпустит
   if (!sheet || !data?.layers) return;
-  sheet.classList.remove("live");
+  late = false;
+  const stale = data.layers.some((l, i) => l && spec.blocks[i] && ["x", "y", "w", "h", "zoom"].some(k => l.at[k] !== spec.blocks[i][k]));
+  sheet.classList.toggle("live", stale);  // сервер ещё не ответил: показываем слои на новых местах, а не прошлый лист
   sheet.classList.toggle("square", spec.fmt === "square");
   sheet.style.setProperty("--ratio", `${W}/${H()}`); sheet.style.setProperty("--h", H());
   sheet.style.backgroundColor = spec.bg && !spec.photo ? spec.bg : "";
@@ -158,23 +196,73 @@ function stage() {
   if (grid) { const g = document.createElement("div"); g.className = "b-grid"; const [t, b] = ZONE[spec.fmt];
     g.innerHTML = `<i style="top:${pct(t, H())}"></i><i style="top:${pct(b, H())}"></i>`; sheet.append(g); }
   data.layers.forEach((l, i) => {
-    if (!l || !spec.blocks[i]) return;
-    const art = new Image(); art.className = "b-art"; art.src = l.src; art.alt = ""; art.dataset.art = i; put(art, l.ink); sheet.append(art);
+    if (!l || !at(i)) return;
+    const art = new Image(); art.className = "b-art"; art.src = l.src; art.alt = ""; art.dataset.art = i; sheet.append(art);
   });
   data.layers.forEach((l, i) => {
-    if (!l || !spec.blocks[i]) return;
+    if (!l || !at(i)) return;
     const b = document.createElement("button");
     b.className = "b-item"; b.dataset.i = i; b.setAttribute("aria-label", nameOf(spec.blocks[i])); b.setAttribute("aria-pressed", String(i === sel));
-    put(b, l.box); sheet.append(b);
+    sheet.append(b); arrange(i, spec.blocks[i]);
     if (String(i) === focused) b.focus({ preventScroll:true });
   });
-  if (sel !== null && box(sel)) {
-    const g = document.createElement("div"), q = box(sel); g.className = "b-grip"; g.id = "bGrip";
-    g.style.left = pct(gripLeft(block()) ? q[0] : q[2], W); g.style.top = pct(q[3], H()); sheet.append(g);
-  }
+  if (sel !== null) grips(sel, block());
   list();
 }
-const gripLeft = (b) => (b.kind === "text" || b.kind === "metric") && b.align === "right";
+const gripLeft = (b) => isFree(b) && b.align === "right";
+function grips(i, b) {
+  const sheet = $("#bSheet"), q = at(i, b);
+  if (!q) return;
+  const handle = (id, side) => { let g = $("#" + id); if (!g) { g = document.createElement("div"); g.id = id; g.className = side ? "b-side" : "b-grip"; if (side) g.dataset.side = side; sheet.append(g); } return g; };
+  if (b.kind === "chart") {  // ширина и высота отдельно — только у графика
+    const px = sheet.getBoundingClientRect().width / W, tall = clamp((q[3] - q[1]) * px - 16, 24, 56), wide = clamp((q[2] - q[0]) * px - 44, 24, 56);
+    const r = handle("bRight", "right"), d = handle("bBottom", "bottom");
+    r.style.cssText = `left:${pct(q[2], W)};top:calc(${pct(q[1], H())} - 6px);height:${tall}px`;
+    d.style.cssText = `left:calc(${pct((q[0] + q[2]) / 2, W)} - 11px);top:${pct(q[3], H())};width:${wide}px`;
+  }
+  const g = handle("bGrip");
+  g.style.left = pct(gripLeft(b) ? q[0] : q[2], W); g.style.top = pct(q[3], H());
+}
+const SVG = "http://www.w3.org/2000/svg";
+// График при другой ширине или высоте: линия строится по точкам, подписи — вырезки готового слоя, которые только сдвигаются.
+function redraw(i, b) {
+  const l = data.layers[i], a = l.at, z0 = zoomOf(a), z = zoomOf(b), floor = (c) => Math.max((c.label !== false ? 48 : 0) + 30, c.h - (c.axis ? 52 : 0));
+  const top = b.label !== false ? 48 : 0, sx = b.w / a.w, sy = (floor(b) - top) / (floor(a) - top), drop = floor(b) - floor(a);
+  const X = (x) => (b.x + x * sx * z).toFixed(1), Y = (y) => (b.y + (top + (y - top) * sy) * z).toFixed(1), path = (p) => "M" + p.map(([x, y]) => X(x) + " " + Y(y)).join("L");
+  const title = l.live.marks.find(m => m[4] === "title"), value = l.live.marks.find(m => m[4] === "value");
+  const tight = title && value && title[2] - title[0] + value[2] - value[0] + 30 > b.w;
+  const placed = l.live.marks.filter(m => m !== value || !tight).map(([x0, y0, x1, y1, kind, tick]) => ({ x0:x0 - 2, y0:y0 - 2, x1:x1 + 2, y1:y1 + 2,
+    dx:kind === "mark" ? tick * (sx - 1) : kind === "value" ? b.w - a.w : 0, dy:kind === "mark" ? drop : 0, label:kind === "mark" && x1 - x0 > 3 }));
+  const labels = placed.filter(m => m.label), last = labels.at(-1);
+  let edge = -Infinity;  // тесные подписи шкалы прячем сразу: сервер после жеста тоже оставит меньше делений
+  for (const m of labels) if (m === last || m.x0 + m.dx > edge && m.x1 + m.dx < last.x0 + last.dx) edge = m.x1 + m.dx; else m.hide = true;
+  const words = placed.filter(m => !m.hide).map(({ x0, y0, x1, y1, dx, dy }) => {
+    return `<svg x="${b.x + (x0 + dx) * z}" y="${b.y + (y0 + dy) * z}" width="${(x1 - x0) * z}" height="${(y1 - y0) * z}" viewBox="${a.x + x0 * z0} ${a.y + y0 * z0} ${(x1 - x0) * z0} ${(y1 - y0) * z0}"><use href="#bInk${i}"/></svg>`;
+  }).join("");
+  let el = $(`[data-live="${i}"]`);
+  if (!el) {
+    el = document.createElementNS(SVG, "svg"); el.dataset.live = i; el.setAttribute("class", "b-live");
+    el.innerHTML = `<defs><image id="bInk${i}" href="${l.src}" x="${l.ink[0]}" y="${l.ink[1]}" width="${l.ink[2] - l.ink[0]}" height="${l.ink[3] - l.ink[1]}" preserveAspectRatio="none"/></defs><g></g>`;
+    $(`[data-art="${i}"]`).after(el);
+  }
+  el.setAttribute("viewBox", `0 0 ${W} ${H()}`);
+  const [fill, line] = l.live.colors;
+  el.lastElementChild.innerHTML = l.live.fill.map(p => `<path d="${path(p)}Z" fill="${fill}"/>`).join("")
+    + l.live.line.map(p => `<path d="${path(p)}" fill="none" stroke="${line}" stroke-width="${l.live.thick * z}" stroke-linejoin="round" stroke-linecap="round"/>`).join("") + words;
+}
+function arrange(i, b) {  // слой, рамка и ручки блока на месте b
+  const art = $(`[data-art="${i}"]`), frame = $(`.b-item[data-i="${i}"]`), q = at(i, b);
+  if (!art || !frame || !q) return;
+  const l = data.layers[i], other = b.kind === "chart" && (b.w !== l.at.w || b.h !== l.at.h);
+  put(art, at(i, b, "ink")); put(frame, q);
+  art.classList.toggle("b-off", other);
+  if (other) redraw(i, b); else $(`[data-live="${i}"]`)?.remove();
+}
+function lay(i, b, lx = null, ly = null) {
+  $("#bSheet").classList.add("live"); arrange(i, b);
+  if (i === sel) grips(i, b);
+  guides(lx === null ? [] : [lx], ly === null ? [] : [ly]);
+}
 function select(i) {
   if (sel === i) return;
   sel = i; stage(); panel();
@@ -189,62 +277,96 @@ function snap(edges, lines, near) {  // ближайшая линия к люб�
   for (const e of edges) for (const l of lines) if (Math.abs(l - e) < d) { d = Math.abs(l - e); best = [l - e, l]; }
   return best;
 }
-function drag(ev) {
-  const sheet = $("#bSheet"), grip = ev.target.id === "bGrip", item = ev.target.closest(".b-item");
-  if (ev.button || !grip && !item || !data) return;
-  const i = grip ? sel : +item.dataset.i, b = spec.blocks[i], q = box(i), rect = sheet.getBoundingClientRect(), unit = W / rect.width;
-  const art = $(`[data-art="${i}"]`, sheet), frame = $(`.b-item[data-i="${i}"]`, sheet), x0 = ev.clientX, y0 = ev.clientY;
-  const others = data.layers.filter((l, j) => l && j !== i).map(l => l.box), cells = grid ? Array.from({ length:33 }, (_, n) => n * 60) : [];
-  const xs = [M, W / 2, W - M, ...others.flatMap(o => [o[0], (o[0] + o[2]) / 2, o[2]]), ...cells], ys = [...ZONE[spec.fmt], H() / 2, ...others.flatMap(o => [o[1], (o[1] + o[3]) / 2, o[3]]), ...cells];
-  let moved = false, apply = null;
-  ev.preventDefault();
-  const start = version;
-  const move = (e) => {
-    if (e.pointerId !== ev.pointerId) return;
-    let dx = (e.clientX - x0) * unit, dy = (e.clientY - y0) * unit;
-    if (!moved && Math.hypot(dx, dy) < 5 * unit) return;
-    if (version !== start || !art.isConnected) return;
-    if (!moved) { moved = true; sheet.classList.add("live"); if (!grip) $("#bGrip")?.remove(); }
-    const near = 6 * unit;
-    if (!grip) {
-      const [sx, lx] = snap([q[0], (q[0] + q[2]) / 2, q[2]].map(v => v + dx), xs, near), [sy, ly] = snap([q[1], (q[1] + q[3]) / 2, q[3]].map(v => v + dy), ys, near);
-      dx = clamp(dx + sx, 40 - q[2], W - 40 - q[0]); dy = clamp(dy + sy, 40 - q[3], H() - 40 - q[1]);
-      dx = Math.round(dx); dy = Math.round(dy);
-      art.style.transform = frame.style.transform = `translate(${dx / unit}px,${dy / unit}px)`;
-      guides(lx === null ? [] : [lx], ly === null ? [] : [ly]);
-      apply = () => { b.x += dx; b.y += dy; };
-      return;
+function snapScale(q, [ax, ay], k, xs, ys, near, [lo, hi]) {  // одна линия задаёт общий коэффициент: оси не тянутся порознь
+  let best = [k, null, null], d = near;
+  for (const [edges, a, lines, n] of [[[q[0], q[2]], ax, xs, 1], [[q[1], q[3]], ay, ys, 2]])
+    for (const e of edges) for (const l of lines) {
+      const at = a + (e - a) * k, to = (l - a) / (e - a);
+      if (Math.abs(e - a) > 1 && Math.abs(l - at) < d && to >= lo && to <= hi) { d = Math.abs(l - at); best = [to, null, null]; best[n] = l; }
     }
-    const w = q[2] - q[0], h = q[3] - q[1];
-    if (b.kind === "chart" || b.kind === "route") {
-      const [sx, lx] = snap([q[2] + dx], xs, near), [sy, ly] = snap([q[3] + dy], ys, near);
-      const nw = Math.round(clamp(w + dx + sx, 60, 1400)), nh = Math.round(clamp(h + dy + sy, 60, 2000));
-      const l = data.layers[i].ink;
-      art.style.transformOrigin = `${(q[0] - l[0]) / unit}px ${(q[1] - l[1]) / unit}px`; art.style.transform = `scale(${nw / w},${nh / h})`;
-      put(frame, [q[0], q[1], q[0] + nw, q[1] + nh]); guides(lx === null ? [] : [lx], ly === null ? [] : [ly]);
-      apply = () => { b.w = nw; b.h = nh; };
-    } else {
-      const side = b.kind === "sticker" ? "left" : b.align || "left", k0 = side === "center" ? 2 : 1, sign = side === "right" ? -1 : 1;
-      const top = b.kind === "sticker" ? 1400 / w : Math.min(700 / b.size, W / w), k = clamp(1 + (dx * sign * k0 / w + dy / h) / 2, b.kind === "sticker" ? 60 / w : 14 / b.size, Math.max(1, top));
-      const ox = side === "right" ? q[2] : side === "center" ? (q[0] + q[2]) / 2 : q[0], l = data.layers[i].ink;
-      art.style.transformOrigin = `${(ox - l[0]) / unit}px ${(q[1] - l[1]) / unit}px`; art.style.transform = `scale(${k})`;
-      put(frame, [ox - (ox - q[0]) * k, q[1], ox + (q[2] - ox) * k, q[1] + h * k]);
-      apply = () => { if (b.kind === "sticker") b.w = Math.round(b.w * k); else b.size = Math.round(b.size * k); };
-    }
-    const g = $("#bGrip"), f = frame.getBoundingClientRect();
-    if (g) { g.style.left = (gripLeft(b) ? f.left : f.right) - rect.left + "px"; g.style.top = f.bottom - rect.top + "px"; }
-  };
-  const end = (e) => {
-    if (e.pointerId !== ev.pointerId) return;
-    window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", end); window.removeEventListener("pointercancel", end);
-    if (!alive()) return;
-    guides([], []);
-    if (moved && apply && e.type === "pointerup" && version === start) { sel = i; edit(apply); panel(); }
-    else if (moved) stage();
-    else select(i);
-  };
-  window.addEventListener("pointermove", move); window.addEventListener("pointerup", end); window.addEventListener("pointercancel", end);
+  return best;
 }
+// ---------- жесты: один палец или мышь двигает блок и ручки, два пальца меняют масштаб вокруг центра блока
+const fingers = new Map();
+let hand = null, late = false, pinched = -1e4;
+function grab(i, mode, more) {
+  const b = { ...spec.blocks[i] }, others = data.layers.map((l, j) => l && j !== i && at(j)).filter(Boolean), cells = grid ? Array.from({ length:33 }, (_, n) => n * 60) : [];
+  hand = { i, mode, b, q:at(i, b), start:version, unit:W / $("#bSheet").getBoundingClientRect().width, moved:false, next:null,
+    xs:[M, W / 2, W - M, ...others.flatMap(o => [o[0], (o[0] + o[2]) / 2, o[2]]), ...cells], ys:[...ZONE[spec.fmt], H() / 2, ...others.flatMap(o => [o[1], (o[1] + o[3]) / 2, o[3]]), ...cells], ...more };
+}
+function down(ev) {
+  if (ev.isPrimary) { fingers.clear(); if (hand) { hand = null; stage(); } }  // прошлый жест оборвался без события
+  if (ev.button || !data?.layers) return;
+  const item = ev.target.closest(".b-item"), on = item && +item.dataset.i;
+  if (fingers.size > 1) return;
+  fingers.set(ev.pointerId, { x:ev.clientX, y:ev.clientY, on });
+  if (fingers.size === 2) return pinch();
+  const mode = ev.target.id === "bGrip" ? "corner" : ev.target.dataset.side || (item ? "move" : null), i = mode === "move" ? on : sel;
+  if (!mode || !at(i)) return;
+  ev.preventDefault();
+  grab(i, mode, { ids:[ev.pointerId], x0:ev.clientX, y0:ev.clientY });
+}
+function pinch() {
+  const [a, c] = [...fingers.values()], rect = $("#bSheet").getBoundingClientRect(), unit = W / rect.width;
+  const mx = ((a.x + c.x) / 2 - rect.left) * unit, my = ((a.y + c.y) / 2 - rect.top) * unit, q = sel === null ? null : at(sel), pad = 24 * unit;
+  const touched = [a.on, c.on].filter(i => i !== null && i !== undefined);
+  // выбранный блок может быть меньше двух пальцев: он главный, если палец на нём, он между пальцами или пальцы на пустом месте
+  const i = q && (!touched.length || touched.includes(sel) || mx > q[0] - pad && mx < q[2] + pad && my > q[1] - pad && my < q[3] + pad) ? sel : touched[0];
+  if (hand?.moved) { arrange(hand.i, hand.b); guides([], []); }  // начатый первым пальцем сдвиг отменяется; сам лист не пересоздаём — пропали бы события пальцев
+  hand = null;
+  if (i === undefined || !at(i)) return;
+  const r = at(i);
+  grab(i, "pinch", { ids:[...fingers.keys()], far:Math.hypot(a.x - c.x, a.y - c.y), center:[(r[0] + r[2]) / 2, (r[1] + r[3]) / 2] });
+}
+function drag(e) {
+  const f = fingers.get(e.pointerId);
+  if (!f) return;
+  f.x = e.clientX; f.y = e.clientY;
+  if (!hand || !hand.ids.includes(e.pointerId) || version !== hand.start || !alive()) return;
+  const { i, mode, b, q, unit, xs, ys } = hand, near = 6 * unit, z = zoomOf(b);
+  let t, lx = null, ly = null;
+  if (mode === "pinch") {
+    const [a, c] = hand.ids.map(id => fingers.get(id)), far = Math.max(1, Math.hypot(a.x - c.x, a.y - c.y));
+    if (!hand.moved) { if (Math.abs(far - hand.far) < 4) return; hand.moved = true; hand.far = Math.max(1, far); }
+    const range = limits(i, b, hand.center);
+    let k = clamp(far / hand.far, ...range);
+    if (k !== 1) [k, lx, ly] = snapScale(q, hand.center, k, xs, ys, near, range);
+    t = scaled(i, b, k, hand.center);
+  } else {
+    let dx = (e.clientX - hand.x0) * unit, dy = (e.clientY - hand.y0) * unit;
+    if (!hand.moved && Math.hypot(dx, dy) < 5 * unit) return;
+    if (!hand.moved) { hand.moved = true; if (mode === "move") document.querySelectorAll(".b-grip,.b-side").forEach(g => g.remove()); }
+    if (mode === "move") {
+      const [sx, x] = snap([q[0], (q[0] + q[2]) / 2, q[2]].map(v => v + dx), xs, near), [sy, y] = snap([q[1], (q[1] + q[3]) / 2, q[3]].map(v => v + dy), ys, near);
+      lx = x; ly = y;
+      t = { ...b, x:b.x + Math.round(clamp(dx + sx, 40 - q[2], W - 40 - q[0])), y:b.y + Math.round(clamp(dy + sy, 40 - q[3], H() - 40 - q[1])) };
+    } else if (mode === "corner") {  // проекция на диагональ блока: ручка идёт за пальцем
+      const from = [b.x, b.y], vx = (gripLeft(b) ? q[0] : q[2]) - b.x, vy = q[3] - b.y, range = limits(i, b, from);
+      let k;
+      [k, lx, ly] = snapScale(q, from, clamp(1 + (dx * vx + dy * vy) / (vx * vx + vy * vy), ...range), xs, ys, near, range);
+      t = scaled(i, b, k, from);
+    } else {
+      const wide = mode === "right", p = wide ? "w" : "h", edge = wide ? q[2] : q[3], end = wide ? W : H(), start = wide ? b.x : b.y, now = edge - start;
+      const [s, l] = snap([edge + (wide ? dx : dy)], wide ? xs : ys, near), most = edge <= end ? end - start : Math.max(now, wide ? 1400 : 2000);
+      const size = clamp(now + (wide ? dx : dy) + s, Math.min(now, least(b)[wide ? 0 : 1] * z), most);
+      t = { ...b, [p]:Math.round(size / z) };
+      if (l !== null && Math.abs(start + size - l) < 1) wide ? lx = l : ly = l;
+    }
+  }
+  hand.next = t;
+  lay(i, t, lx, ly);
+}
+function drop(e) {
+  if (!fingers.delete(e.pointerId) || !hand?.ids.includes(e.pointerId)) return;
+  const { i, mode, moved, next, start } = hand;
+  hand = null;
+  if (mode === "pinch") pinched = performance.now();
+  if (!alive()) return;
+  guides([], []);
+  if (moved && next && e.type === "pointerup" && version === start) { sel = i; edit(() => Object.assign(spec.blocks[i], next)); stage(); panel(); }
+  else { if (moved || late || mode === "pinch") stage(); if (!moved && mode !== "pinch") select(i); }
+}
+window.addEventListener("pointermove", drag); window.addEventListener("pointerup", drop); window.addEventListener("pointercancel", drop);
 function keys(e) {
   const i = e.target.dataset?.i;
   if (i === undefined) return;
@@ -273,6 +395,16 @@ const range = (key, title, min, max, step, v) => `<label class="studio-line"><sp
 const dot = (c) => `<span class="swatch" style="background:${c}"></span>`;
 const colour = (key, items, now, value) => `<div class="chips">${Object.entries(items).map(([k, v]) => `<button data-k="${key}" data-v="${k}" aria-pressed="${String(now).toLowerCase() === k.toLowerCase()}">${v}</button>`).join("")}
   <label class="file" style="margin:0">Свой <input type="color" data-c="${key}" value="${value}"></label></div>`;
+function sizes(b) {
+  const now = effective(sel, b), z = zoomOf(b), [lo, hi] = limits(sel, b, [b.x, b.y]), [mw, mh] = b.kind === "chart" ? least(b).map(v => v * z) : [];
+  return range("zoom", "Размер", Math.floor(now * lo), Math.ceil(now * hi), 1, Math.round(now))
+    + (b.kind === "chart" ? range("w", "Только ширина", Math.min(mw, b.w * z), Math.max(b.w * z, Math.min(1080, W - b.x)), 1, b.w * z) + range("h", "Только высота", Math.min(mh, b.h * z), Math.max(b.h * z, Math.min(1500, H() - b.y)), 1, b.h * z) : "")
+    + '<p class="muted" id="bHint"></p>';
+}
+function hint() {
+  const el = $("#bHint"), v = sel === null ? null : small(sel);
+  if (el) el.textContent = v && v < READABLE - 0.05 ? "Мелкие подписи на телефоне могут плохо читаться. Увеличь блок или убери подписи." : "";
+}
 function panel() {
   const el = $("#bPanel");
   if (!el) return;
@@ -294,7 +426,7 @@ function panel() {
       ${data && !box(sel) && !(b.kind === "text" && !b.text) ? '<p class="muted">В этом источнике нет данных для блока. На листе он не рисуется.</p>' : ""}
       ${b.kind === "text" ? field("Текст", `<textarea id="bText" rows="2" maxlength="200" aria-label="Текст блока">${esc(b.text)}</textarea>`) : ""}
       ${field("Положение", `<div class="b-icons">${Object.entries(ICONS).map(([k, d]) => `<button data-al="${k}" aria-label="${LABELS[k]}" title="${LABELS[k]}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg></button>`).join("")}</div>`)}
-      ${field("Размер", free ? range("size", "Кегль", 20, 420, 2, b.size) : range("w", "Ширина", 100, 1080, 10, b.w) + (b.kind === "sticker" ? "" : range("h", "Высота", 60, 1500, 10, b.h)))}
+      ${field("Размер", sizes(b))}
       ${field("Цвет", colour("color", { ink:dot(spec.ink) + "Основной", accent:dot(spec.accent) + "Акцент" }, b.color || (free ? "ink" : "accent"), /^#/.test(b.color || "") ? b.color : spec.accent))}
       ${b.kind === "chart" || b.kind === "route" ? "" : field("Шрифт", chips("font", { "null":"Как у листа", ...CARD.fonts }, b.font ?? null))}
       ${b.kind === "metric" ? field("Подписи", `<div class="chips"><button data-t="label" aria-pressed="${b.label !== false}">Название</button><button data-t="unit" aria-pressed="${b.unit !== false}">Единица</button></div>`) : ""}
@@ -304,7 +436,7 @@ function panel() {
           + '<p class="muted">0 — без дорог. Для дорог на сервер OpenStreetMap уходит только прямоугольник района, без трека.</p>') : ""}
       ${field("Слой", '<div class="chips"><button data-o="1">Выше</button><button data-o="-1">Ниже</button><button data-o="copy">Дублировать</button><button data-o="del">Удалить</button></div>')}`;
   }
-  list();
+  list(); hint();
 }
 function list() {
   const el = $("#bList");
@@ -315,6 +447,7 @@ function buttons() {
   if (!alive()) return;
   $("#bUndo").disabled = !past.length;
   $("#bGridBtn").setAttribute("aria-pressed", String(grid));
+  hint();
   const none = !valid || sending || !data?.layers?.some(Boolean);
   $("#bPng").disabled = $("#bParts").disabled = none; $("#bPdf").disabled = none || !!spec.photo;
   if (valid && !sending) $("#bInfo").textContent = `PNG ${W * spec.scale} × ${H() * spec.scale}${spec.bg || spec.photo ? "" : ", прозрачный фон"}.${spec.photo ? " PDF с фотографией не бывает." : ""} ${data?.note || ""}`;
@@ -496,8 +629,9 @@ VIEWS.builder = async (el) => {
   $("#bGridBtn").onclick = () => { grid = !grid; stage(); buttons(); };
   $("#bPng").onclick = () => send("png"); $("#bPdf").onclick = () => send("pdf"); $("#bParts").onclick = () => send("parts");
   const st = $("#bStage"), p = $("#bPanel");
-  st.addEventListener("pointerdown", drag); st.addEventListener("keydown", keys);
-  st.addEventListener("click", (e) => { if (e.target.closest(".b-item")) { if (!e.detail) select(+e.target.closest(".b-item").dataset.i); } else if ((e.target === st || e.target.id === "bSheet") && sel !== null) select(null); });
+  st.addEventListener("pointerdown", down); st.addEventListener("keydown", keys);
+  for (const name of ["touchstart", "touchmove"]) st.addEventListener(name, (e) => { if (e.touches.length > 1 && e.cancelable) e.preventDefault(); }, { passive:false });  // два пальца на листе — масштаб блока, а не страницы
+  st.addEventListener("click", (e) => { if (performance.now() - pinched < 500) return; if (e.target.closest(".b-item")) { if (!e.detail) select(+e.target.closest(".b-item").dataset.i); } else if ((e.target === st || e.target.id === "bSheet") && sel !== null) select(null); });
   $("#bList").onclick = (e) => { const t = e.target.closest("[data-n]"); if (t) select(t.dataset.n === "" ? null : +t.dataset.n); };
   p.onclick = (e) => {
     const t = e.target.closest("button");
@@ -507,20 +641,23 @@ VIEWS.builder = async (el) => {
     if (t.id === "bReset") { remember(); const photo = spec.photo; spec = { ...blank(), fmt:spec.fmt }; if (photo) photoData = null; return useTemplate("route"); }
     if (t.id === "bNoPhoto") { edit(() => { spec.photo = null; }); return panel(); }
     if (al) return align(al);
-    if (t.dataset.t) { const key = t.dataset.t; edit(() => { b[key] = key === "axis" ? !b.axis : b[key] === false; }); return panel(); }
+    if (t.dataset.t) { const key = t.dataset.t; edit(() => { b[key] = key === "axis" ? !b.axis : b[key] === false; if (b.kind === "chart" && b[key]) { const [w, h] = least(b); b.w = Math.max(b.w, w); b.h = Math.max(b.h, h); } }); return panel(); }
     if (o === "del") return removeBlock();
     if (o === "copy") { if (spec.blocks.length >= 24) return toast("На листе может быть до 24 элементов"); edit(() => { spec.blocks.push({ ...b, x:b.x + 40, y:b.y + 40 }); sel = spec.blocks.length - 1; }); return panel(); }
-    if (o) { const to = sel + +o; if (to < 0 || to >= spec.blocks.length) return; edit(() => { spec.blocks.splice(to, 0, spec.blocks.splice(sel, 1)[0]); sel = to; }); return panel(); }
+    if (o) { const to = sel + +o; if (to < 0 || to >= spec.blocks.length) return; edit(() => { spec.blocks.splice(to, 0, spec.blocks.splice(sel, 1)[0]); data?.layers?.splice(to, 0, data.layers.splice(sel, 1)[0]); sel = to; }); return panel(); }
     if (k) { const value = v === "null" ? null : v; edit(() => b ? b[k] = value : setSheet(k, value)); panel(); $(`[data-k="${k}"][data-v="${v}"]`, p)?.focus({ preventScroll:true }); }
   };
-  let held = null;  // одно движение ползунка — одна отмена
+  let held = null, was = null;  // одно движение ползунка — одна отмена
   p.addEventListener("input", (e) => {
     const t = e.target, on = sel === null ? spec : block(), key = t.dataset.r || t.dataset.c || (t.id === "bText" ? "text" : "");
     if (!key) return;
-    if (held !== t) { remember(); held = t; }
+    if (held !== t) { remember(); held = t; was = { ...on }; }
     edit(() => {
-      if (sel === null && t.dataset.c) setSheet(key, t.value); else on[key] = t.dataset.r ? +t.value : t.value;
+      if (key === "zoom") { const from = [was.x, was.y]; Object.assign(on, scaled(sel, was, clamp(+t.value / effective(sel, was), ...limits(sel, was, from)), from)); }
+      else if (key === "w" || key === "h") on[key] = Math.round(+t.value / zoomOf(on));
+      else if (sel === null && t.dataset.c) setSheet(key, t.value); else on[key] = t.dataset.r ? +t.value : t.value;
     }, true);
+    if (["zoom", "w", "h"].includes(key) && box(sel)) lay(sel, on);
   });
   p.addEventListener("change", async (e) => {
     held = null;
